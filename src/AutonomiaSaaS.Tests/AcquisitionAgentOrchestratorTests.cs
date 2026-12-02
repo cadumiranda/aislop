@@ -185,12 +185,12 @@ public class AcquisitionAgentOrchestratorTests
 
     private class FakeAgentTaskStore : IAgentTaskStore
     {
-        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, AgentTaskPart> _tasks = new();
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<long, AgentTaskPart> _tasks = new();
         private int _counter = 0;
 
-        public Task<string> CreateAsync(CreateAgentTaskRequest request, CancellationToken cancellationToken = default)
+        public Task<long> CreateAsync(CreateAgentTaskRequest request, CancellationToken cancellationToken = default)
         {
-            var id = $"task-{Interlocked.Increment(ref _counter)}";
+            var id = (long)Interlocked.Increment(ref _counter);
             var part = new AgentTaskPart
             {
                 AgentName = request.AgentName,
@@ -198,20 +198,21 @@ public class AcquisitionAgentOrchestratorTests
                 Status = AgentTaskStatus.Proposta,
                 RiskLevel = request.RiskLevel,
                 EstimatedCostTokens = request.EstimatedCostTokens,
-                RollbackAction = request.RollbackAction
+                RollbackAction = request.RollbackAction,
+                PayloadJson = request.PayloadJson
             };
-            part.ContentItem = new OrchardCore.ContentManagement.ContentItem { ContentItemId = id };
+            part.ContentItem = new OrchardCore.ContentManagement.ContentItem { Id = id };
             _tasks[id] = part;
             return Task.FromResult(id);
         }
 
-        public Task<AgentTaskPart?> GetByIdAsync(string taskId, CancellationToken cancellationToken = default)
+        public Task<AgentTaskPart?> GetByIdAsync(long taskId, CancellationToken cancellationToken = default)
         {
             _tasks.TryGetValue(taskId, out var task);
             return Task.FromResult(task);
         }
 
-        public Task TransitionAsync(string taskId, AgentTaskStatus newStatus, CancellationToken cancellationToken = default)
+        public Task TransitionAsync(long taskId, AgentTaskStatus newStatus, CancellationToken cancellationToken = default)
         {
             if (_tasks.TryGetValue(taskId, out var task))
             {
@@ -220,7 +221,7 @@ public class AcquisitionAgentOrchestratorTests
             return Task.CompletedTask;
         }
 
-        public Task SetApprovalTimeoutAsync(string taskId, DateTimeOffset timeout, CancellationToken cancellationToken = default)
+        public Task SetApprovalTimeoutAsync(long taskId, DateTimeOffset timeout, CancellationToken cancellationToken = default)
         {
             if (_tasks.TryGetValue(taskId, out var task))
             {
