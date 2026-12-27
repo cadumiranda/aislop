@@ -8,11 +8,10 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Content Remove="Recipes\AutonomiaSaaS.recipe.json" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <None Include="Recipes\AutonomiaSaaS.recipe.json" />
+    <Content Update="Recipes\AutonomiaSaaS.recipe.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
   </ItemGroup>
 
   <ItemGroup>

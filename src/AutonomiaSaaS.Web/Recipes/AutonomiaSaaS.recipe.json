@@ -83,6 +83,10 @@
         "Action": "Index",
         "Controller": "Home",
         "Area": "TheTheme"
+      },
+      "AcquisitionAgentSettings": {
+        "VercelProjectId": "autonomia-saas",
+        "MaxAiCostUsdPerTask": 1.00
       }
     }
     // NÃO incluído de propósito, mesmo estando disponível como tipo de step: nenhuma criação de

@@ -1,5 +1,7 @@
 using System.Linq;
 using AutonomiaSaaS.Modules.RiskGate;
+using AutonomiaSaaS.Modules.RiskGate.AuditTrail;
+using AutonomiaSaaS.Modules.RiskGate.BackgroundTasks;
 using AutonomiaSaaS.Modules.RiskGate.Domain;
 using AutonomiaSaaS.Modules.RiskGate.Services;
 using AutonomiaSaaS.Modules.BusinessCore.Services;
@@ -29,5 +31,19 @@ public class DependencyInjectionTests
 
         var agentTaskStoreDescriptor = services.Single(d => d.ServiceType == typeof(IAgentTaskStore));
         Assert.Equal(ServiceLifetime.Scoped, agentTaskStoreDescriptor.Lifetime);
+    }
+
+    [Fact]
+    public void Startup_Registers_AuditTrailRecorder_And_OrchardNotificationNotifier()
+    {
+        var services = new ServiceCollection();
+        new Startup().ConfigureServices(services);
+
+        Assert.Contains(services, d => d.ServiceType == typeof(IAuditTrailRecorder)
+            && d.ImplementationType == typeof(OrchardAuditTrailRecorder));
+
+        var notifiers = services.Where(d => d.ServiceType == typeof(IApprovalExpirationNotifier)).ToList();
+        Assert.Single(notifiers);
+        Assert.Equal(typeof(OrchardNotificationApprovalExpirationNotifier), notifiers[0].ImplementationType);
     }
 }

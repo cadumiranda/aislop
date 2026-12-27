@@ -67,38 +67,12 @@ public class StartupTests
     }
 
     [Fact]
-    public void ConfigureServices_VercelUseFakeFalseAndApiTokenProvided_RegistersVercelDeploymentClient()
+    public void ConfigureServices_VercelUseFakeFalse_RegistersVercelDeploymentClientEvenWithoutConfigToken()
     {
-        // Arrange
         var serviceCollection = new ServiceCollection();
-        serviceCollection.AddScoped<IDeploymentClient, VercelDeploymentClient>();
+        serviceCollection.AddLogging();
         serviceCollection.AddScoped<ICredentialVault, FakeCredentialVaultForVercelTests>();
 
-        var inMemorySettings = new Dictionary<string, string?>
-        {
-            { "Vercel:UseFake", "false" },
-            { "Vercel:ApiToken", "test-token-12345" }
-        };
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(inMemorySettings)
-            .Build();
-        var startup = new Startup(configuration);
-
-        // Act
-        startup.ConfigureServices(serviceCollection);
-        var serviceProvider = serviceCollection.BuildServiceProvider();
-
-        // Assert
-        var deploymentClient = serviceProvider.GetService<IDeploymentClient>();
-        Assert.NotNull(deploymentClient);
-        Assert.IsType<VercelDeploymentClient>(deploymentClient);
-    }
-
-    [Fact]
-    public void ConfigureServices_VercelUseFakeFalseButTokenMissing_FallbackToFakeDeploymentClient()
-    {
-        // Arrange
-        var serviceCollection = new ServiceCollection();
         var inMemorySettings = new Dictionary<string, string?>
         {
             { "Vercel:UseFake", "false" },
@@ -109,13 +83,11 @@ public class StartupTests
             .Build();
         var startup = new Startup(configuration);
 
-        // Act
         startup.ConfigureServices(serviceCollection);
         var serviceProvider = serviceCollection.BuildServiceProvider();
 
-        // Assert
         var deploymentClient = serviceProvider.GetService<IDeploymentClient>();
         Assert.NotNull(deploymentClient);
-        Assert.IsType<Services.FakeDeploymentClient>(deploymentClient);
+        Assert.IsType<VercelDeploymentClient>(deploymentClient);
     }
 }

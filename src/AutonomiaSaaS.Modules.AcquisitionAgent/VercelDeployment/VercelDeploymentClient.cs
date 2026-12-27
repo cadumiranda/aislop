@@ -29,9 +29,15 @@ public sealed class VercelDeploymentClient : IDeploymentClient
     public async Task<DeploymentResult> DeployToStagingAsync(
         DeploymentRequest request, CancellationToken cancellationToken = default)
     {
+        if (request.Files is null || request.Files.Count == 0)
+        {
+            throw new InvalidOperationException("O deploy de staging precisa dos arquivos da landing page.");
+        }
+
         var body = new CreateDeploymentRequestBody
         {
             Name = request.DeploymentName,
+            Project = request.ProjectId,
             Files = request.Files
                 .Select(f => new VercelDeploymentFile { File = f.Key, Data = f.Value })
                 .ToList(),
@@ -44,13 +50,12 @@ public sealed class VercelDeploymentClient : IDeploymentClient
         using var response = await _httpClient.PostAsJsonAsync(url, body, cancellationToken);
         await ThrowIfUnsuccessfulAsync(response, "criar deployment de staging", cancellationToken);
 
-        var payload = await response.Content.ReadFromJsonAsync<DeploymentResponseBody>(cancellationToken)
-            ?? throw new InvalidOperationException("Resposta vazia da Vercel ao criar deployment.");
+        var payload = await ReadDeploymentResponseAsync(response, "criar deployment de staging", cancellationToken);
 
         return new DeploymentResult
         {
             DeploymentId = payload.Id,
-            Url = payload.Url,
+            Url = NormalizeUrl(payload.Url),
             ReadyState = ParseReadyState(payload.ReadyState),
             Status = DeploymentStatus.Healthy,
         };
@@ -113,15 +118,16 @@ public sealed class VercelDeploymentClient : IDeploymentClient
         using var response = await _httpClient.PostAsync(url, content: null, cancellationToken);
         await ThrowIfUnsuccessfulAsync(response, "promover deployment para produção", cancellationToken);
 
-        var payload = await response.Content.ReadFromJsonAsync<DeploymentResponseBody>(cancellationToken)
-            ?? throw new InvalidOperationException("Resposta vazia da Vercel ao promover para produção.");
+        var payload = await ReadDeploymentResponseAsync(response, "promover para produção", cancellationToken);
 
         return new DeploymentResult
         {
             DeploymentId = payload.Id,
-            Url = payload.Url,
+            Url = NormalizeUrl(payload.Url),
             ReadyState = ParseReadyState(payload.ReadyState),
-            Status = DeploymentStatus.Healthy,
+            Status = ParseReadyState(payload.ReadyState) is DeploymentReadyState.Error or DeploymentReadyState.Canceled
+                ? DeploymentStatus.Unhealthy
+                : DeploymentStatus.Healthy,
         };
     }
 
@@ -136,17 +142,48 @@ public sealed class VercelDeploymentClient : IDeploymentClient
         using var response = await _httpClient.PostAsync(url, content: null, cancellationToken);
         await ThrowIfUnsuccessfulAsync(response, "reverter deployment de produção", cancellationToken);
 
-        var payload = await response.Content.ReadFromJsonAsync<DeploymentResponseBody>(cancellationToken)
-            ?? throw new InvalidOperationException("Resposta vazia da Vercel ao reverter produção.");
+        var payload = await ReadDeploymentResponseAsync(response, "reverter produção", cancellationToken);
 
         return new DeploymentResult
         {
             DeploymentId = payload.Id,
-            Url = payload.Url,
+            Url = NormalizeUrl(payload.Url),
             ReadyState = ParseReadyState(payload.ReadyState),
             Status = DeploymentStatus.Healthy,
         };
     }
+
+    private static async Task<DeploymentResponseBody> ReadDeploymentResponseAsync(
+        HttpResponseMessage response, string operationDescription, CancellationToken cancellationToken)
+    {
+        DeploymentResponseBody? payload;
+        try
+        {
+            payload = await response.Content.ReadFromJsonAsync<DeploymentResponseBody>(cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException(
+                $"A Vercel devolveu um JSON inválido ao {operationDescription}.", ex);
+        }
+
+        if (payload is null
+            || string.IsNullOrWhiteSpace(payload.Id)
+            || string.IsNullOrWhiteSpace(payload.Url)
+            || string.IsNullOrWhiteSpace(payload.ReadyState))
+        {
+            throw new InvalidOperationException(
+                $"A Vercel devolveu um JSON incompleto ao {operationDescription}.");
+        }
+
+        return payload;
+    }
+
+    private static string NormalizeUrl(string url)
+        => url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+            ? url
+            : $"https://{url}";
 
     private string BuildUrl(string path)
     {

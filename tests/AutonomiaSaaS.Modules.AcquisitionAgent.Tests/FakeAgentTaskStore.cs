@@ -49,6 +49,15 @@ internal sealed class FakeAgentTaskStore : IAgentTaskStore
     public Task SetApprovalTimeoutAsync(long taskId, DateTimeOffset timeout, CancellationToken cancellationToken = default)
         => Task.CompletedTask;
 
+    public Task UpdatePayloadJsonAsync(long taskId, string payloadJson, CancellationToken cancellationToken = default)
+    {
+        if (_tasks.TryGetValue(taskId, out var part))
+        {
+            part.PayloadJson = payloadJson;
+        }
+        return Task.CompletedTask;
+    }
+
     public Task<IReadOnlyList<AgentTaskPart>> GetPendingApprovalAsync(CancellationToken cancellationToken = default)
         => Task.FromResult<IReadOnlyList<AgentTaskPart>>(Array.Empty<AgentTaskPart>());
 

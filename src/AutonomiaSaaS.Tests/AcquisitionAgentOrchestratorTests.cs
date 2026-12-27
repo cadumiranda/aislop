@@ -3,7 +3,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using AutonomiaSaaS.Modules.AcquisitionAgent.Domain;
 using AutonomiaSaaS.Modules.AcquisitionAgent.Services;
+using AutonomiaSaaS.Modules.AcquisitionAgent.Settings;
 using AutonomiaSaaS.Modules.AgentRuntime;
+using AutonomiaSaaS.Modules.AgentRuntime.CostLogger;
 using AutonomiaSaaS.Modules.BusinessCore.Domain;
 using AutonomiaSaaS.Modules.BusinessCore.Parts;
 using AutonomiaSaaS.Modules.BusinessCore.Services;
@@ -30,7 +32,9 @@ public class AcquisitionAgentOrchestratorTests
             fakeAgentRuntime,
             taskRiskGateway,
             fakeAgentTaskStore,
-            fakeDeploymentClient);
+            fakeDeploymentClient,
+            new FakeCostLogger(),
+            new FakeTenantSettings());
 
         // Act
         var result = await orchestrator.GenerateLandingPageAsync(
@@ -59,7 +63,9 @@ public class AcquisitionAgentOrchestratorTests
             fakeAgentRuntime,
             taskRiskGateway,
             fakeAgentTaskStore,
-            fakeDeploymentClient);
+            fakeDeploymentClient,
+            new FakeCostLogger(),
+            new FakeTenantSettings());
 
         // Create approved task
         var taskId = await fakeAgentTaskStore.CreateAsync(new CreateAgentTaskRequest(
@@ -94,7 +100,9 @@ public class AcquisitionAgentOrchestratorTests
             fakeAgentRuntime,
             taskRiskGateway,
             fakeAgentTaskStore,
-            fakeDeploymentClient);
+            fakeDeploymentClient,
+            new FakeCostLogger(),
+            new FakeTenantSettings());
 
         // Act
         var result = await orchestrator.GenerateLandingPageAsync(
@@ -122,7 +130,9 @@ public class AcquisitionAgentOrchestratorTests
             fakeAgentRuntime,
             taskRiskGateway,
             fakeAgentTaskStore,
-            fakeDeploymentClient);
+            fakeDeploymentClient,
+            new FakeCostLogger(),
+            new FakeTenantSettings());
 
         var taskId = await fakeAgentTaskStore.CreateAsync(new CreateAgentTaskRequest(
             AgentName: "acquisition_agent",
@@ -158,6 +168,23 @@ public class AcquisitionAgentOrchestratorTests
         // Assert
         Assert.NotNull(deploymentClient);
         Assert.IsType<FakeDeploymentClient>(deploymentClient);
+    }
+
+    private sealed class FakeCostLogger : ICostLogger
+    {
+        public Task LogAsync(ModelCallCost cost, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<decimal> GetTotalCostForTaskAsync(long taskId, CancellationToken cancellationToken = default) => Task.FromResult(0m);
+        public Task<decimal> GetTotalCostSinceAsync(string agentName, DateTimeOffset since, CancellationToken cancellationToken = default) => Task.FromResult(0m);
+        public Task<long> GetAccumulatedTokensForTaskAsync(long taskId, CancellationToken cancellationToken = default) => Task.FromResult(0L);
+    }
+
+    private sealed class FakeTenantSettings : IAcquisitionAgentTenantSettings
+    {
+        public Task<AcquisitionAgentSettings> GetAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(new AcquisitionAgentSettings { VercelProjectId = "tenant-project", MaxAiCostUsdPerTask = 1m });
+
+        public Task SetLastProductionDeploymentIdAsync(string? deploymentId, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
     }
 
     private class FakeAgentRuntime : IAgentRuntime
@@ -217,6 +244,15 @@ public class AcquisitionAgentOrchestratorTests
             if (_tasks.TryGetValue(taskId, out var task))
             {
                 task.Status = newStatus;
+            }
+            return Task.CompletedTask;
+        }
+
+        public Task UpdatePayloadJsonAsync(long taskId, string payloadJson, CancellationToken cancellationToken = default)
+        {
+            if (_tasks.TryGetValue(taskId, out var task))
+            {
+                task.PayloadJson = payloadJson;
             }
             return Task.CompletedTask;
         }

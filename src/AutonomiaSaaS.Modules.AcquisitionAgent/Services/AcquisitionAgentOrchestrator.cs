@@ -1,5 +1,8 @@
+using System.Text.Json;
 using AutonomiaSaaS.Modules.AcquisitionAgent.Domain;
+using AutonomiaSaaS.Modules.AcquisitionAgent.Settings;
 using AutonomiaSaaS.Modules.AgentRuntime;
+using AutonomiaSaaS.Modules.AgentRuntime.CostLogger;
 using AutonomiaSaaS.Modules.AgentRuntime.ModelRouting;
 using AutonomiaSaaS.Modules.BusinessCore.Domain;
 using AutonomiaSaaS.Modules.BusinessCore.Services;
@@ -15,28 +18,12 @@ namespace AutonomiaSaaS.Modules.AcquisitionAgent.Services;
 /// sequência fixa — nunca um loop de raciocínio livre — seguindo o mesmo
 /// princípio de "workflow determinístico" que motivou o desenho da seção 5
 /// do documento de arquitetura.
-///
-/// Ligar isso a atividades visuais do Orchard Core Workflows (para suspender
-/// a execução de verdade enquanto aguarda aprovação, em vez de dois métodos
-/// públicos separados como aqui) é a camada fina e de maior risco de
-/// compilação deixada para depois — ver README.
 /// </summary>
 public interface IAcquisitionAgentOrchestrator
 {
-    /// <summary>
-    /// Passos 1-6 da seção 5: recebe a descrição do negócio, gera a landing
-    /// page, propõe a tarefa (baixo risco, auto-executa), faz deploy em
-    /// staging, verifica saúde do deploy, e propõe a tarefa de promoção para
-    /// produção (sempre alto risco, fica aguardando aprovação).
-    /// </summary>
     Task<GenerateLandingPageResult> GenerateLandingPageAsync(
         string tenantId, string businessDescription, CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// Passos 7-8 da seção 5: chamado depois que a AgentTask de produção foi
-    /// aprovada (Status já em Aprovada, movido por quem processa o clique de
-    /// "Aprovar" no painel). Promove de fato, ou reverte em caso de falha.
-    /// </summary>
     Task<PromoteToProductionResult> PromoteToProductionAsync(
         long productionTaskId, string stagingDeploymentId, CancellationToken cancellationToken = default);
 }
@@ -49,88 +36,103 @@ public sealed class AcquisitionAgentOrchestrator : IAcquisitionAgentOrchestrator
     private readonly ITaskRiskGateway _taskRiskGateway;
     private readonly IAgentTaskStore _agentTaskStore;
     private readonly IDeploymentClient _deploymentClient;
+    private readonly ICostLogger _costLogger;
+    private readonly IAcquisitionAgentTenantSettings _tenantSettings;
 
     public AcquisitionAgentOrchestrator(
         IAgentRuntime agentRuntime,
         ITaskRiskGateway taskRiskGateway,
         IAgentTaskStore agentTaskStore,
-        IDeploymentClient deploymentClient)
+        IDeploymentClient deploymentClient,
+        ICostLogger costLogger,
+        IAcquisitionAgentTenantSettings tenantSettings)
     {
         _agentRuntime = agentRuntime;
         _taskRiskGateway = taskRiskGateway;
         _agentTaskStore = agentTaskStore;
         _deploymentClient = deploymentClient;
+        _costLogger = costLogger;
+        _tenantSettings = tenantSettings;
     }
 
     public async Task<GenerateLandingPageResult> GenerateLandingPageAsync(
         string tenantId, string businessDescription, CancellationToken cancellationToken = default)
     {
-        // Passo 2 (seção 5): PlanLandingPageTask — única chamada de modelo
-        // desta sequência classificada como Planning, porque é a única
-        // decisão não-trivial (as demais etapas são execução mecânica).
-        var plan = await PlanLandingPageAsync(tenantId, businessDescription, cancellationToken)
-            .ConfigureAwait(false);
+        var settings = await _tenantSettings.GetAsync(cancellationToken).ConfigureAwait(false);
 
-        // Passo 3 (seção 5) + classificação de risco (seção 4): gerar
-        // variação de landing page é risco baixo por regra fixa
-        // (ActionRiskCatalog.LowRiskActions.GerarVariacaoLandingPage) — a
-        // tarefa nasce e já sai como AutoExecutando dentro do próprio
-        // TaskRiskGateway, sem passar por aprovação.
         var landingPageProposal = await _taskRiskGateway.ProposeActionAsync(
             new ProposeActionRequest(
                 AgentName: AgentName,
                 ActionKey: ActionRiskCatalog.LowRiskActions.GerarVariacaoLandingPage,
-                ActionDescription: $"Gerar landing page: {plan.Headline}",
-                EstimatedCostTokens: 0, // preenchido por quem chamou IAgentRuntime, não pelo gateway
+                ActionDescription: "Gerar landing page",
+                EstimatedCostTokens: 0,
                 RollbackAction: "redeploy_commit_anterior"),
             cancellationToken).ConfigureAwait(false);
 
-        // Passo 4 (seção 5): DeployStagingTask.
-        var request = new DeploymentRequest(){ DeploymentName= plan.Headline , ProjectId = plan.Html, Files = null};
-
-        var stagingDeployment = await _deploymentClient
-            .DeployToStagingAsync(request, cancellationToken)
-            .ConfigureAwait(false);
-
-        // Passo 5 (seção 5): CheckDeployTask.
-        var stagingHealth = await _deploymentClient
-            .CheckDeploymentAsync(stagingDeployment.DeploymentId, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (!stagingHealth.IsHealthy)
+        LandingPagePlan plan;
+        try
         {
-            // Deploy em staging falhou — reverte a tarefa de baixo risco e
-            // NÃO propõe a tarefa de produção. Promover para produção algo
-            // que nem funcionou em staging seria o cenário que a seção 5 do
-            // documento de arquitetura (deploys sempre em staging antes de
-            // produção) existe para prevenir.
-            await _agentTaskStore.TransitionAsync(
-                landingPageProposal.TaskId, AgentTaskStatus.Revertida, cancellationToken)
+            plan = await PlanLandingPageAsync(
+                tenantId, landingPageProposal.TaskId, businessDescription, cancellationToken)
                 .ConfigureAwait(false);
-
-            return new GenerateLandingPageResult(
-                LandingPageTaskId: landingPageProposal.TaskId,
-                LandingPageTaskStatus: AgentTaskStatus.Revertida,
-                StagingUrl: null,
-                StagingDeploymentId: stagingDeployment.DeploymentId,
-                ProductionApprovalTaskId: null);
+        }
+        catch (Exception)
+        {
+            await RevertIfPossibleAsync(landingPageProposal.TaskId, cancellationToken).ConfigureAwait(false);
+            return Failed(landingPageProposal.TaskId, "Não foi possível gerar a landing page.");
         }
 
-        // Staging saudável: conclui a tarefa de baixo risco.
+        var costUsd = await _costLogger.GetTotalCostForTaskAsync(landingPageProposal.TaskId, cancellationToken)
+            .ConfigureAwait(false);
+        if (costUsd > settings.MaxAiCostUsdPerTask)
+        {
+            await RevertIfPossibleAsync(landingPageProposal.TaskId, cancellationToken).ConfigureAwait(false);
+            return Failed(
+                landingPageProposal.TaskId,
+                $"O custo de IA desta tarefa (US$ {costUsd:0.0000}) ultrapassou o teto configurado pelo admin (US$ {settings.MaxAiCostUsdPerTask:0.00}).");
+        }
+
+        DeploymentResult stagingDeployment;
+        try
+        {
+            var request = new DeploymentRequest
+            {
+                ProjectId = settings.VercelProjectId,
+                DeploymentName = DeploymentNameSanitizer.Sanitize(plan.Headline),
+                Files = new Dictionary<string, string> { ["index.html"] = plan.Html },
+            };
+
+            stagingDeployment = await _deploymentClient
+                .DeployToStagingAsync(request, cancellationToken)
+                .ConfigureAwait(false);
+
+            var stagingHealth = await _deploymentClient
+                .CheckDeploymentAsync(stagingDeployment.DeploymentId, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (!stagingHealth.IsHealthy)
+            {
+                await RevertIfPossibleAsync(landingPageProposal.TaskId, cancellationToken).ConfigureAwait(false);
+                return new GenerateLandingPageResult(
+                    LandingPageTaskId: landingPageProposal.TaskId,
+                    LandingPageTaskStatus: AgentTaskStatus.Revertida,
+                    StagingUrl: null,
+                    StagingDeploymentId: stagingDeployment.DeploymentId,
+                    ProductionApprovalTaskId: null,
+                    FailureReason: "O deploy em staging não ficou saudável.");
+            }
+        }
+        catch (Exception)
+        {
+            await RevertIfPossibleAsync(landingPageProposal.TaskId, cancellationToken).ConfigureAwait(false);
+            return Failed(landingPageProposal.TaskId, "Falha ao publicar a landing page em staging.");
+        }
+
         await _agentTaskStore.TransitionAsync(
             landingPageProposal.TaskId, AgentTaskStatus.Concluida, cancellationToken)
             .ConfigureAwait(false);
 
-        // Passo 6/7 (seção 5): RequestApprovalTask — deploy em produção É
-        // alto risco por regra fixa (ActionRiskCatalog.HighRiskActions.DeployProducao),
-        // mesmo a geração em si tendo sido baixo risco. Esta tarefa sai como
-        // AguardandoAprovacao dentro do próprio gateway.
-        //
-        // stagingDeploymentId vai no PayloadJson porque é o único jeito de
-        // PromoteToProductionAsync (chamado bem depois, a partir de um
-        // clique no painel de aprovação) saber qual deployment de staging
-        // promover — nenhum outro campo de AgentTaskPart carrega esse dado.
-        var payloadJson = System.Text.Json.JsonSerializer.Serialize(
+        var payloadJson = JsonSerializer.Serialize(
             new { stagingDeploymentId = stagingDeployment.DeploymentId });
 
         var productionProposal = await _taskRiskGateway.ProposeActionAsync(
@@ -160,9 +162,6 @@ public sealed class AcquisitionAgentOrchestrator : IAcquisitionAgentOrchestrator
 
         if (task.Status != AgentTaskStatus.Aprovada)
         {
-            // Reforço de defesa em profundidade: mesmo que quem chame este
-            // método tenha esquecido de checar o Status antes, o orquestrador
-            // não promove nada que não esteja explicitamente Aprovada.
             throw new InvalidOperationException(
                 $"Só é permitido promover para produção uma tarefa Aprovada. Status atual: '{task.Status}'.");
         }
@@ -170,62 +169,75 @@ public sealed class AcquisitionAgentOrchestrator : IAcquisitionAgentOrchestrator
         await _agentTaskStore.TransitionAsync(productionTaskId, AgentTaskStatus.Executando, cancellationToken)
             .ConfigureAwait(false);
 
-        DeploymentResult productionDeployment;
+        var settings = await _tenantSettings.GetAsync(cancellationToken).ConfigureAwait(false);
+        var previousProductionDeploymentId = settings.LastProductionDeploymentId;
+
         try
         {
-            productionDeployment = await _deploymentClient
-                .PromoteToProductionAsync(task.AgentName, stagingDeploymentId, cancellationToken)
+            var productionDeployment = await _deploymentClient
+                .PromoteToProductionAsync(settings.VercelProjectId, stagingDeploymentId, cancellationToken)
                 .ConfigureAwait(false);
+
+            if (string.IsNullOrWhiteSpace(productionDeployment.DeploymentId)
+                || string.IsNullOrWhiteSpace(productionDeployment.Url))
+            {
+                throw new InvalidOperationException("A API de promoção devolveu um JSON inválido.");
+            }
+
+            var productionHealth = await _deploymentClient
+                .CheckDeploymentAsync(productionDeployment.DeploymentId, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (!productionHealth.IsHealthy || productionDeployment.Status != DeploymentStatus.Healthy)
+            {
+                throw new InvalidOperationException("A produção não ficou saudável após a promoção.");
+            }
+
+            await _tenantSettings.SetLastProductionDeploymentIdAsync(
+                productionDeployment.DeploymentId, cancellationToken).ConfigureAwait(false);
+
+            var payloadJson = JsonSerializer.Serialize(new
+            {
+                stagingDeploymentId,
+                productionDeploymentId = productionDeployment.DeploymentId,
+                productionUrl = productionDeployment.Url,
+            });
+            await _agentTaskStore.UpdatePayloadJsonAsync(productionTaskId, payloadJson, cancellationToken)
+                .ConfigureAwait(false);
+
+            await _agentTaskStore.TransitionAsync(productionTaskId, AgentTaskStatus.Concluida, cancellationToken)
+                .ConfigureAwait(false);
+
+            return new PromoteToProductionResult(AgentTaskStatus.Concluida, productionDeployment.Url);
         }
         catch
         {
-            // Passo 8 (seção 5) / rollback_action (seção 5 do documento de
-            // arquitetura): promoção falhou depois de aprovada — reverte para
-            // o deployment anterior conhecido em vez de deixar produção num
-            // estado indefinido, e marca a tarefa como Revertida, não como
-            // uma falha silenciosa.
-            await _deploymentClient.RollbackToPreviousAsync(task.AgentName, stagingDeploymentId, cancellationToken)
-                .ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(previousProductionDeploymentId))
+            {
+                await _deploymentClient.RollbackToPreviousAsync(
+                    settings.VercelProjectId, previousProductionDeploymentId, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
             await _agentTaskStore.TransitionAsync(productionTaskId, AgentTaskStatus.Revertida, cancellationToken)
                 .ConfigureAwait(false);
 
             return new PromoteToProductionResult(AgentTaskStatus.Revertida, ProductionUrl: null);
         }
-
-        if (productionDeployment.Status != DeploymentStatus.Healthy)
-        {
-            await _deploymentClient.RollbackToPreviousAsync(task.AgentName, stagingDeploymentId, cancellationToken)
-                .ConfigureAwait(false);
-            await _agentTaskStore.TransitionAsync(productionTaskId, AgentTaskStatus.Revertida, cancellationToken)
-                .ConfigureAwait(false);
-
-            return new PromoteToProductionResult(AgentTaskStatus.Revertida, ProductionUrl: null);
-        }
-
-        await _agentTaskStore.TransitionAsync(productionTaskId, AgentTaskStatus.Concluida, cancellationToken)
-            .ConfigureAwait(false);
-
-        return new PromoteToProductionResult(AgentTaskStatus.Concluida, productionDeployment.Url);
     }
 
     private async Task<LandingPagePlan> PlanLandingPageAsync(
-        string tenantId, string businessDescription, CancellationToken cancellationToken)
+        string tenantId, long taskId, string businessDescription, CancellationToken cancellationToken)
     {
         const string systemPrompt =
             "Você é o Agente de Aquisição de um SaaS que gera landing pages para pequenos negócios. " +
             "Dada a descrição de um negócio, gere uma landing page completa em HTML, com um headline " +
             "forte na primeira linha, seguido de '---', seguido do HTML completo da página.";
 
-        // Uso um TaskId provisório aqui porque, neste ponto da sequência,
-        // ainda não existe uma AgentTask criada — a tarefa só é criada no
-        // passo seguinte (ProposeActionAsync). O custo desta chamada de
-        // planejamento fica associado a essa tarefa recém-criada seria mais
-        // correto; registrado como melhoria futura (ver README), não como
-        // comportamento incorreto para a Fase 1.
         var runtimeResult = await _agentRuntime.ExecuteAsync(
             new AgentRuntimeRequest(
-                TaskId: new Random().NextInt64(1000000, 2000000),
-                AgentName: $"planning-{tenantId}",
+                TaskId: taskId,
+                AgentName: AgentName,
                 TenantId: tenantId,
                 Complexity: ActivityComplexity.Planning,
                 SystemPrompt: systemPrompt,
@@ -240,4 +252,28 @@ public sealed class AcquisitionAgentOrchestrator : IAcquisitionAgentOrchestrator
 
         return new LandingPagePlan(headline, html);
     }
+
+    private async Task RevertIfPossibleAsync(long taskId, CancellationToken cancellationToken)
+    {
+        var task = await _agentTaskStore.GetByIdAsync(taskId, cancellationToken).ConfigureAwait(false);
+        if (task is null || AgentTaskStateMachine.IsTerminal(task.Status))
+        {
+            return;
+        }
+
+        if (AgentTaskStateMachine.CanTransition(task.Status, AgentTaskStatus.Revertida))
+        {
+            await _agentTaskStore.TransitionAsync(taskId, AgentTaskStatus.Revertida, cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
+    private static GenerateLandingPageResult Failed(long taskId, string reason)
+        => new(
+            LandingPageTaskId: taskId,
+            LandingPageTaskStatus: AgentTaskStatus.Revertida,
+            StagingUrl: null,
+            StagingDeploymentId: null,
+            ProductionApprovalTaskId: null,
+            FailureReason: reason);
 }

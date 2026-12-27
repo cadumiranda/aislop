@@ -23,10 +23,18 @@ public sealed class GenerateLandingPageResultViewModel
     public required AgentTaskStatus LandingPageTaskStatus { get; init; }
     public string? StagingUrl { get; init; }
     public long? ProductionApprovalTaskId { get; init; }
+    public string? ProductionUrl { get; init; }
+    public AgentTaskStatus? ProductionTaskStatus { get; init; }
+    public string? FailureReason { get; init; }
 
     /// <summary>
     /// True quando o deploy em staging não ficou saudável — a View usa isso
     /// para mostrar uma mensagem de erro em vez do link de staging.
     /// </summary>
     public bool Failed => LandingPageTaskStatus == AgentTaskStatus.Revertida;
+
+    public bool ProductionPublished => ProductionTaskStatus == AgentTaskStatus.Concluida
+        && !string.IsNullOrWhiteSpace(ProductionUrl);
+
+    public bool ProductionReverted => ProductionTaskStatus == AgentTaskStatus.Revertida;
 }

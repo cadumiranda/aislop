@@ -7,7 +7,7 @@ public sealed class VercelApiOptions
 {
     public bool UseFake { get; set; } = true;
     public string BaseUrl { get; set; } = "https://api.vercel.com";
-    public string ApiToken { get; set; } = "https://api.vercel.com";
+    public string ApiToken { get; set; } = string.Empty;
 
 
     /// <summary>Opcional — só necessário se o projeto pertencer a um Team, não a uma conta pessoal.</summary>

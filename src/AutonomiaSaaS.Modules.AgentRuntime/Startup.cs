@@ -29,6 +29,16 @@ public sealed class Startup : StartupBase
 
     public override void ConfigureServices(IServiceCollection services)
     {
-        services.AddPersistentAgentRuntime(_configuration);
+        var options = new AgentRuntimeOptions();
+        _configuration.GetSection(AgentRuntimeOptions.SectionName).Bind(options);
+
+        if (options.UseFake)
+        {
+            services.AddFakeAgentRuntime(_configuration);
+        }
+        else
+        {
+            services.AddPersistentAgentRuntime(_configuration);
+        }
     }
 }

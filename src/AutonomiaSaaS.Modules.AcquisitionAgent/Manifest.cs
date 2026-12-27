@@ -12,6 +12,8 @@ using OrchardCore.Modules.Manifest;
     Dependencies = new[]
     {
         "OrchardCore.Navigation",
+        "OrchardCore.Settings",
+        "OrchardCore.Admin",
         "AutonomiaSaaS.Modules.AgentRuntime",
         "AutonomiaSaaS.Modules.BusinessCore",
         "AutonomiaSaaS.Modules.CredentialVault",

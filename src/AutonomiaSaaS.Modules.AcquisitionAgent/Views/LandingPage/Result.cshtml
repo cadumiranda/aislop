@@ -8,9 +8,8 @@
     <div class="alert alert-danger">
         <h4>Não deu certo desta vez</h4>
         <p>
-            A landing page foi gerada, mas o deploy em ambiente de teste não
-            ficou saudável, então nada foi promovido. Tente gerar novamente —
-            se o problema persistir, isso pode indicar um problema no
+            @(Model.FailureReason ?? "A landing page foi gerada, mas o deploy em ambiente de teste não ficou saudável, então nada foi promovido.")
+            Tente gerar novamente — se o problema persistir, isso pode indicar um problema no
             provedor de deploy, não no conteúdo gerado.
         </p>
     </div>
@@ -30,16 +29,50 @@ else
         </p>
     </div>
 
-    <div class="alert alert-info">
-        <h4>Aguardando sua aprovação para publicar</h4>
-        <p>
-            Publicar em produção é uma ação de alto risco por padrão — precisa
-            da sua aprovação explícita antes de ir ao ar de verdade. Peça a um
-            administrador da plataforma para acessar
-            <strong>Admin → Autonomia SaaS → Aprovações</strong> e revisar a
-            tarefa <code>@Model.ProductionApprovalTaskId</code>.
-        </p>
-    </div>
+    @if (Model.ProductionPublished)
+    {
+        <div class="alert alert-success">
+            <h4>Publicada em produção</h4>
+            <p>
+                A aprovação foi concluída e a landing page está no ar:
+            </p>
+            <p>
+                <a href="@Model.ProductionUrl" target="_blank" rel="noopener noreferrer" class="btn btn-primary">
+                    Ver landing page (produção)
+                </a>
+            </p>
+        </div>
+    }
+    else if (Model.ProductionReverted)
+    {
+        <div class="alert alert-warning">
+            <h4>Publicação revertida</h4>
+            <p>
+                A promoção para produção falhou e o deploy anterior foi restaurado.
+                Nada ficou publicado pela metade.
+            </p>
+        </div>
+    }
+    else
+    {
+        <div class="alert alert-info">
+            <h4>Aguardando aprovação para publicar</h4>
+            <p>
+                Publicar em produção é uma ação de alto risco por padrão — precisa
+                da aprovação explícita de um administrador da plataforma em
+                <strong>Admin → Autonomia SaaS → Aprovações</strong>
+                (tarefa <code>@Model.ProductionApprovalTaskId</code>).
+            </p>
+            @if (Model.ProductionApprovalTaskId is not null)
+            {
+                <p>
+                    <a asp-action="Status" asp-route-productionTaskId="@Model.ProductionApprovalTaskId" asp-route-stagingUrl="@Model.StagingUrl" class="btn btn-outline-secondary">
+                        Atualizar status da publicação
+                    </a>
+                </p>
+            }
+        </div>
+    }
 }
 
 <a asp-action="Index" class="btn btn-link">Gerar outra landing page</a>

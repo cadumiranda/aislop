@@ -14,5 +14,6 @@ public sealed record GenerateLandingPageResult(
     AgentTaskStatus LandingPageTaskStatus,
     string? StagingUrl,
     string? StagingDeploymentId,
-    long? ProductionApprovalTaskId
+    long? ProductionApprovalTaskId,
+    string? FailureReason = null
 );
