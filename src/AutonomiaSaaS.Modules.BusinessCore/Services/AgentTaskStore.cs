@@ -41,14 +41,14 @@ public sealed class AgentTaskStore : IAgentTaskStore
     public async Task<AgentTaskPart?> GetByIdAsync(
         long taskId, CancellationToken cancellationToken = default)
     {
-        var contentItem = await _contentManager.GetAsync(taskId.ToString(), VersionOptions.Latest);
+        var contentItem = await LoadByDocumentIdAsync(taskId);
         return contentItem?.As<AgentTaskPart>();
     }
 
     public async Task TransitionAsync(
         long taskId, AgentTaskStatus newStatus, CancellationToken cancellationToken = default)
     {
-        var contentItem = await _contentManager.GetAsync(taskId.ToString(), VersionOptions.Latest)
+        var contentItem = await LoadByDocumentIdAsync(taskId)
             ?? throw new InvalidOperationException($"AgentTask '{taskId}' não encontrada.");
 
         var part = contentItem.As<AgentTaskPart>()
@@ -77,7 +77,7 @@ public sealed class AgentTaskStore : IAgentTaskStore
     public async Task SetApprovalTimeoutAsync(
         long taskId, DateTimeOffset timeout, CancellationToken cancellationToken = default)
     {
-        var contentItem = await _contentManager.GetAsync(taskId.ToString(), VersionOptions.Latest)
+        var contentItem = await LoadByDocumentIdAsync(taskId)
             ?? throw new InvalidOperationException($"AgentTask '{taskId}' não encontrada.");
 
         var part = contentItem.As<AgentTaskPart>()
@@ -91,6 +91,16 @@ public sealed class AgentTaskStore : IAgentTaskStore
         }
 
         contentItem.Alter<AgentTaskPart>(p => p.ApprovalTimeout = timeout);
+        await _contentManager.UpdateAsync(contentItem);
+    }
+
+    public async Task UpdatePayloadJsonAsync(
+        long taskId, string payloadJson, CancellationToken cancellationToken = default)
+    {
+        var contentItem = await LoadByDocumentIdAsync(taskId)
+            ?? throw new InvalidOperationException($"AgentTask '{taskId}' não encontrada.");
+
+        contentItem.Alter<AgentTaskPart>(p => p.PayloadJson = payloadJson);
         await _contentManager.UpdateAsync(contentItem);
     }
 
@@ -118,6 +128,23 @@ public sealed class AgentTaskStore : IAgentTaskStore
             .ListAsync();
 
         return await LoadPartsAsync(indexes);
+    }
+
+    /// <summary>
+    /// AgentTaskStore.CreateAsync devolve ContentItem.Id (o Id numérico do
+    /// documento YesSql). IContentManager.GetAsync espera ContentItemId
+    /// (string), então a busca precisa ser pelo Id do documento.
+    /// </summary>
+    private async Task<ContentItem?> LoadByDocumentIdAsync(long taskId)
+    {
+        var contentItem = await _session.GetAsync<ContentItem>(taskId);
+        if (contentItem is null)
+        {
+            return null;
+        }
+
+        return await _contentManager.GetAsync(contentItem.ContentItemId, VersionOptions.Latest)
+            ?? contentItem;
     }
 
     private async Task<IReadOnlyList<AgentTaskPart>> LoadPartsAsync(IEnumerable<ContentItem> contentItems)

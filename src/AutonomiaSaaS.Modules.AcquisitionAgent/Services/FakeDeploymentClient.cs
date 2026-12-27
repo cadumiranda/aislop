@@ -12,9 +12,18 @@ public sealed class FakeDeploymentClient : IDeploymentClient
     public bool ShouldFailCheck { get; set; }
     public bool ShouldFailProduction { get; set; }
 
-
     public Task<DeploymentResult> DeployToStagingAsync(DeploymentRequest request, CancellationToken cancellationToken = default)
     {
+        if (request.Files is null || !request.Files.ContainsKey("index.html") || string.IsNullOrWhiteSpace(request.Files["index.html"]))
+        {
+            throw new InvalidOperationException("O deploy de staging precisa enviar o HTML gerado como index.html.");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.ProjectId))
+        {
+            throw new InvalidOperationException("O deploy de staging precisa do projeto Vercel do tenant.");
+        }
+
         if (ShouldFailStaging)
         {
             throw new InvalidOperationException("Falha simulada no deploy de staging.");
@@ -53,15 +62,5 @@ public sealed class FakeDeploymentClient : IDeploymentClient
     {
         var result = new DeploymentResult() { DeploymentId = previousProductionDeploymentId, Url = $"https://app.example.com/rollback-{previousProductionDeploymentId}", Status = DeploymentStatus.Healthy, ReadyState = DeploymentReadyState.Ready };
         return Task.FromResult(result);
-    }
-
-    Task<DeploymentResult> IDeploymentClient.PromoteToProductionAsync(string projectId, string stagingDeploymentId, CancellationToken cancellationToken)
-    {
-        return PromoteToProductionAsync(projectId, stagingDeploymentId, cancellationToken);
-    }
-
-    Task<DeploymentResult> IDeploymentClient.RollbackToPreviousAsync(string projectId, string previousProductionDeploymentId, CancellationToken cancellationToken)
-    {
-        return RollbackToPreviousAsync(projectId, previousProductionDeploymentId, cancellationToken);
     }
 }

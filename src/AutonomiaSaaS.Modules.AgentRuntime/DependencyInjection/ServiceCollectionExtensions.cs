@@ -1,10 +1,12 @@
 using AutonomiaSaaS.Modules.AgentRuntime.CostLogger;
+using AutonomiaSaaS.Modules.AgentRuntime.CostLogger.Migrations;
 using AutonomiaSaaS.Modules.AgentRuntime.CostLogger.Storage;
 using AutonomiaSaaS.Modules.AgentRuntime.Logging;
 using AutonomiaSaaS.Modules.AgentRuntime.ModelRouting;
 using AutonomiaSaaS.Modules.AgentRuntime.Pricing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using OrchardCore.Data.Migration;
 using OrchardCore.Modules;
 using YesSql.Indexes;
 
@@ -56,6 +58,7 @@ public static class ServiceCollectionExtensions
         // (issue #7847 do próprio OrchardCMS/OrchardCore) — o AddDataAccess() do Orchard Core resolve
         // isso a partir do container raiz, não de um escopo de request.
         services.AddSingleton<IIndexProvider, CostLogEntryIndexProvider>();
+        services.AddDataMigration<CostLoggerMigrations>();
 
         services.AddScoped<ICostLogEntryStore, YesSqlCostLogEntryStore>();
         services.AddSingleton<IModelPricingProvider, StaticModelPricingCatalog>();
@@ -88,6 +91,29 @@ public static class ServiceCollectionExtensions
     {
         services.AddAgentRuntime(configuration);
         services.AddScoped<ICostLogger, PersistentCostLogger>();
+        return services;
+    }
+
+    /// <summary>
+    /// Runtime local/CI: mesma persistência de custo, sem chamada real à Anthropic.
+    /// </summary>
+    public static IServiceCollection AddFakeAgentRuntime(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        services.Configure<AgentRuntimeOptions>(
+            configuration.GetSection(AgentRuntimeOptions.SectionName));
+
+        services.AddSingleton<IIndexProvider, CostLogEntryIndexProvider>();
+        services.AddDataMigration<CostLoggerMigrations>();
+        services.AddScoped<ICostLogEntryStore, YesSqlCostLogEntryStore>();
+        services.AddSingleton<IModelPricingProvider, StaticModelPricingCatalog>();
+        services.AddSingleton<IModelRouter, ModelRouter>();
+        services.AddSingleton<IAnthropicClient, FakeAnthropicClient>();
+        services.AddScoped<IAgentRuntime, AgentRuntimeService>();
+        services.AddScoped<ICostLogger, PersistentCostLogger>();
+        services.AddScoped<IModularTenantEvents, MyStartupTaskService>();
+
         return services;
     }
 }

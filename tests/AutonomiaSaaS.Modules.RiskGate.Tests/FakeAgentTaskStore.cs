@@ -89,6 +89,15 @@ internal sealed class FakeAgentTaskStore : IAgentTaskStore
         return Task.CompletedTask;
     }
 
+    public Task UpdatePayloadJsonAsync(long taskId, string payloadJson, CancellationToken cancellationToken = default)
+    {
+        if (_tasks.TryGetValue(taskId, out var stored))
+        {
+            stored.Part.PayloadJson = payloadJson;
+        }
+        return Task.CompletedTask;
+    }
+
     public Task SetApprovalTimeoutAsync(long taskId, DateTimeOffset timeout, CancellationToken cancellationToken = default)
     {
         var task = _tasks[taskId];

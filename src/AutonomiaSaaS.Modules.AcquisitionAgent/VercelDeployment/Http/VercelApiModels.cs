@@ -25,6 +25,9 @@ internal sealed class CreateDeploymentRequestBody
     [JsonPropertyName("name")]
     public required string Name { get; init; }
 
+    [JsonPropertyName("project")]
+    public required string Project { get; init; }
+
     [JsonPropertyName("files")]
     public required List<VercelDeploymentFile> Files { get; init; }
 

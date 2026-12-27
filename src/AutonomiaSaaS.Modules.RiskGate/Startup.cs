@@ -1,4 +1,5 @@
 using AutonomiaSaaS.Modules.BusinessCore.Services;
+using AutonomiaSaaS.Modules.RiskGate.AuditTrail;
 using AutonomiaSaaS.Modules.RiskGate.BackgroundTasks;
 using AutonomiaSaaS.Modules.RiskGate.Domain;
 using AutonomiaSaaS.Modules.RiskGate.Logging;
@@ -44,13 +45,13 @@ public sealed class Startup : StartupBase
         services.AddScoped<ITaskRiskGateway, TaskRiskGateway>();
         services.AddScoped<IBackgroundTask, ApprovalExpirationBackgroundTask>();
 
-        // Notificação real via OrchardCore.Notifications, no lugar do stub de log.
+        services.AddHttpContextAccessor();
+        services.AddScoped<IAuditTrailRecorder, OrchardAuditTrailRecorder>();
+
+        // Notificação real via OrchardCore.Notifications. O stub de log não é
+        // registrado aqui para não sobrescrever esta implementação.
         services.AddScoped<IApprovalExpirationRecipientResolver, AdministratorRoleRecipientResolver>();
         services.AddScoped<IApprovalExpirationNotifier, OrchardNotificationApprovalExpirationNotifier>();
-
-        // Mantenha o registro abaixo comentado como alternativa apenas para ambiente local sem o
-        // módulo OrchardCore.Notifications habilitado:
-        services.AddSingleton<IApprovalExpirationNotifier, LoggingApprovalExpirationNotifier>();
 
         // ============================================================================
         // PRÉ-REQUISITOS DE MÓDULO/FEATURE (fora do código, no Manifest de dependências ou no recipe

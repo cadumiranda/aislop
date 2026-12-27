@@ -87,7 +87,19 @@ public sealed class ApprovalController : Controller
 
             await _approvedTaskDispatcher.DispatchAsync(approvedTask);
 
-            TempData["SuccessMessage"] = S["Ação aprovada e executada."].Value;
+            var executedTask = await _agentTaskStore.GetByIdAsync(taskId);
+            if (executedTask?.Status == AgentTaskStatus.Revertida)
+            {
+                TempData["ErrorMessage"] = S["A ação foi aprovada, mas a publicação falhou e foi revertida para o deploy de produção anterior."].Value;
+            }
+            else if (executedTask?.Status == AgentTaskStatus.Concluida)
+            {
+                TempData["SuccessMessage"] = S["Ação aprovada e executada."].Value;
+            }
+            else
+            {
+                TempData["ErrorMessage"] = S["A tarefa foi aprovada, mas a execução não chegou a um estado final claro. Verifique os logs."].Value;
+            }
         }
         catch (Exception ex)
         {

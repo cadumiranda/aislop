@@ -1,30 +1,22 @@
 using AutonomiaSaaS.Modules.AgentRuntime.CostLogger.Storage;
-using OrchardCore.Data.Migration.Records;
-using YesSql.Sql;
+using OrchardCore.Data.Migration;
 
 namespace AutonomiaSaaS.Modules.AgentRuntime.CostLogger.Migrations;
 
 public sealed class CostLoggerMigrations : DataMigration
 {
-    private readonly ISchemaBuilder _schemaBuilder;
-
-    public CostLoggerMigrations(ISchemaBuilder schemaBuilder)
+    public async Task<int> CreateAsync()
     {
-        _schemaBuilder = schemaBuilder;
-    }
-
-    public int Create()
-    {
-        _schemaBuilder.CreateMapIndexTable<CostLogEntryIndex>(table => table
-            .Column<string>("TaskId", column => column.WithLength(200))
+        await SchemaBuilder.CreateMapIndexTableAsync(typeof(CostLogEntryIndex), table => table
+            .Column<long>("TaskId")
             .Column<string>("AgentName", column => column.WithLength(200))
-            .Column<DateTime>("CreatedUtc"));
+            .Column<DateTime>("CreatedUtc"), null);
 
-        _schemaBuilder.AlterIndexTable<CostLogEntryIndex>(table => table
-            .CreateIndex("IDX_CostLogEntryIndex_TaskId", "TaskId"));
+        await SchemaBuilder.AlterIndexTableAsync(typeof(CostLogEntryIndex), table => table
+            .CreateIndex("IDX_CostLogEntryIndex_TaskId", "TaskId"), null);
 
-        _schemaBuilder.AlterIndexTable<CostLogEntryIndex>(table => table
-            .CreateIndex("IDX_CostLogEntryIndex_AgentName_CreatedUtc", "AgentName", "CreatedUtc"));
+        await SchemaBuilder.AlterIndexTableAsync(typeof(CostLogEntryIndex), table => table
+            .CreateIndex("IDX_CostLogEntryIndex_AgentName_CreatedUtc", "AgentName", "CreatedUtc"), null);
 
         return 1;
     }

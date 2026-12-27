@@ -621,3 +621,13 @@ explícito.
 Esse é o loop inteiro da Fase 1 fechado, do texto digitado pelo usuário até a
 decisão humana de publicar. O que resta (expiração automática, Workflows
 visuais) são refinamentos de robustez, não bloqueadores do fluxo principal.
+
+## Avisos NU1902 / NU1903
+
+Os avisos de vulnerabilidade que aparecem no `dotnet restore`/`dotnet build`
+são transitivos do Orchard Core 3.0.1 (`OrchardCore.Application.Cms.Targets`
+e pacotes `OrchardCore.*` 3.0.1). Entre eles: `SixLabors.ImageSharp` 3.1.11,
+`HtmlSanitizer` 9.1.893-beta, `AngleSharp` 1.4.0, `MySqlConnector` 2.4.0,
+`Microsoft.Identity.Web` 4.10.0, `System.Security.Cryptography.Pkcs` e
+`System.Security.Cryptography.Xml`. Não foram atualizados neste ciclo para
+não arriscar incompatibilidade com Orchard Core 3.0.1.

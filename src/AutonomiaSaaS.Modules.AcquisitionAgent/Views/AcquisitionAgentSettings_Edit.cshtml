@@ -1,0 +1,19 @@
+@model AutonomiaSaaS.Modules.AcquisitionAgent.Settings.AcquisitionAgentSettingsViewModel
+
+<div class="ocat-wrapper" asp-validation-class-for="VercelProjectId">
+    <label asp-for="VercelProjectId" class="ocat-label">Projeto Vercel deste cliente</label>
+    <div class="ocat-end">
+        <input asp-for="VercelProjectId" class="form-control" />
+        <span asp-validation-for="VercelProjectId"></span>
+        <span class="hint">Um projeto Vercel por tenant. Staging e produção usam este identificador.</span>
+    </div>
+</div>
+
+<div class="ocat-wrapper" asp-validation-class-for="MaxAiCostUsdPerTask">
+    <label asp-for="MaxAiCostUsdPerTask" class="ocat-label">Teto de custo de IA por tarefa (USD)</label>
+    <div class="ocat-end">
+        <input asp-for="MaxAiCostUsdPerTask" class="form-control" type="number" step="0.01" min="0.01" />
+        <span asp-validation-for="MaxAiCostUsdPerTask"></span>
+        <span class="hint">Se a geração ultrapassar este valor, a tarefa é revertida e o deploy não acontece.</span>
+    </div>
+</div>

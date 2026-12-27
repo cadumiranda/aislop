@@ -51,6 +51,12 @@ public interface IAgentTaskStore
         long taskId, DateTimeOffset timeout, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Atualiza o bag PayloadJson da tarefa. Não altera Status.
+    /// </summary>
+    Task UpdatePayloadJsonAsync(
+        long taskId, string payloadJson, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Tarefas aguardando aprovação, ordenadas pelo timeout mais próximo de
     /// vencer primeiro — é a consulta que alimenta o painel de aprovação
     /// (seção 8 da especificação técnica).

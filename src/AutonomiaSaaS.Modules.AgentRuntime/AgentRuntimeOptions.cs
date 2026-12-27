@@ -10,6 +10,11 @@ public sealed class AgentRuntimeOptions
     public const string SectionName = "AgentRuntime";
 
     /// <summary>
+    /// Quando true, usa FakeAnthropicClient e não faz chamada real nem gasto.
+    /// </summary>
+    public bool UseFake { get; set; }
+
+    /// <summary>
     /// Chave de API da Anthropic. Ler de variável de ambiente ou Key Vault,
     /// nunca de arquivo de configuração versionado.
     /// </summary>
